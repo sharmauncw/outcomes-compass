@@ -1,0 +1,211 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Outcomes Compass — Peer Outcomes Snapshot</title>
+<style>
+  :root { --ink:#172b4d; --mut:#5e6c84; --line:#dfe1e6; --accent:#0a2a4a; --teal:#0e7c7b; --warn:#b3261e; --bg:#f7f8fa; }
+  * { box-sizing: border-box; }
+  body { font-family: -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; color: var(--ink); margin: 0; background: #fff; }
+  header { padding: 16px 20px 8px; }
+  h1 { font-size: 20px; margin: 0 0 4px; }
+  .sub { color: var(--mut); font-size: 13px; margin: 0; }
+  .picker { padding: 8px 20px 0; display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+  .picker input { flex: 1 1 260px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 6px; font-size: 14px; }
+  .picker select { flex: 1 1 320px; padding: 8px; border: 1px solid var(--line); border-radius: 6px; font-size: 14px; }
+  nav.tabs { display: flex; gap: 4px; padding: 14px 20px 0; border-bottom: 2px solid var(--line); }
+  nav.tabs button { border: 0; background: none; font-size: 14px; padding: 8px 12px; cursor: pointer; color: var(--mut); border-bottom: 3px solid transparent; }
+  nav.tabs button.active { color: var(--accent); border-bottom-color: var(--teal); font-weight: 600; }
+  main { padding: 16px 20px 28px; }
+  .peerline { font-size: 13px; color: var(--mut); margin: 0 0 12px; }
+  .peerline strong { color: var(--ink); }
+  table { border-collapse: collapse; width: 100%; font-size: 14px; }
+  th, td { text-align: left; padding: 8px 10px; border-bottom: 1px solid var(--line); }
+  th { color: var(--mut); font-weight: 600; font-size: 12px; text-transform: uppercase; letter-spacing: .04em; }
+  td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
+  .gap-neg { color: var(--warn); font-weight: 600; }
+  .gap-pos { color: var(--teal); font-weight: 600; }
+  .badge { display: inline-block; background: #fdecea; color: var(--warn); border-radius: 10px; padding: 1px 8px; font-size: 12px; font-weight: 600; }
+  .bar-row { display: grid; grid-template-columns: 240px 1fr 52px; gap: 10px; align-items: center; margin: 7px 0; font-size: 13px; }
+  .bar { background: var(--bg); border-radius: 4px; height: 16px; }
+  .bar > div { background: var(--teal); height: 16px; border-radius: 4px; }
+  .bar.top > div { background: var(--accent); }
+  .note { background: var(--bg); border-left: 3px solid var(--teal); padding: 10px 12px; font-size: 13px; margin: 14px 0; }
+  .card { border: 1px solid var(--line); border-radius: 8px; padding: 14px 16px; margin: 12px 0; }
+  .card h3 { margin: 0 0 6px; font-size: 15px; }
+  .card pre { white-space: pre-wrap; font-size: 12.5px; background: var(--bg); padding: 10px; border-radius: 6px; }
+  button.action { background: var(--accent); color: #fff; border: 0; border-radius: 6px; padding: 8px 14px; font-size: 13px; cursor: pointer; }
+  .fact { font-size: 13px; padding: 6px 0; border-bottom: 1px solid var(--line); }
+  .fact .src { color: var(--mut); font-size: 12px; }
+  footer { padding: 0 20px 18px; color: var(--mut); font-size: 12px; }
+  .hidden { display: none; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Outcomes Compass</h1>
+  <p class="sub">Peer outcomes benchmarks and the drivers behind them — public IPEDS data, inside the tools planning teams already use.</p>
+</header>
+
+<div class="picker">
+  <input id="search" type="search" placeholder="Search institutions (e.g. Westfield)" aria-label="Search institutions">
+  <select id="institution" aria-label="Institution"></select>
+</div>
+
+<nav class="tabs">
+  <button data-view="snapshot" class="active">1 · Peer snapshot</button>
+  <button data-view="drivers">2 · What drives outcomes</button>
+  <button data-view="actions">3 · From insight to action</button>
+  <button data-view="context">4 · Ask (context layer)</button>
+</nav>
+
+<main>
+  <section id="view-snapshot"></section>
+  <section id="view-drivers" class="hidden"></section>
+  <section id="view-actions" class="hidden"></section>
+  <section id="view-context" class="hidden"></section>
+</main>
+
+<footer id="provenance"></footer>
+
+<script src="compass-core.js"></script>
+<script>
+(function () {
+  var DEFAULT_UNITID = 168263; // Westfield State University — public-data demo example
+  var data = null, currentUnitid = DEFAULT_UNITID;
+
+  function el(id) { return document.getElementById(id); }
+  function fmt(v) { return v === null || v === undefined ? '—' : v; }
+  function gapCell(r) {
+    if (r.gapPp === null) return '—';
+    var cls = r.gapPp < 0 ? 'gap-neg' : (r.gapPp > 0 ? 'gap-pos' : '');
+    var badge = r.isActionGap ? ' <span class="badge">action gap</span>' : '';
+    return '<span class="' + cls + '">' + (r.gapPp > 0 ? '+' : '') + r.gapPp + '</span>' + badge;
+  }
+
+  function renderSnapshot() {
+    var snap = CompassCore.buildSnapshot(data, currentUnitid);
+    if (!snap) { el('view-snapshot').innerHTML = '<p>No institution selected.</p>'; return; }
+    var rows = snap.rows.map(function (r) {
+      return '<tr><td>' + r.label + '</td><td class="num">' + fmt(r.value) + '</td>' +
+        '<td class="num">' + fmt(r.peerMedian) + '</td><td class="num">' + gapCell(r) + '</td></tr>';
+    }).join('');
+    el('view-snapshot').innerHTML =
+      '<p class="peerline"><strong>' + snap.institution.name + '</strong> · ' +
+      snap.institution.city + ', ' + snap.institution.state + ' · ' + snap.institution.sector +
+      ' · Data year ' + snap.institution.year + '<br>Peer set: <strong>' + snap.peerBasis.label +
+      '</strong> (n=' + snap.peerCount + ' peers, institution excluded). ' +
+      (snap.peerBasis.description || '') + '</p>' +
+      '<table><thead><tr><th>Metric</th><th class="num">Institution</th>' +
+      '<th class="num">Peer median</th><th class="num">Gap (pts)</th></tr></thead>' +
+      '<tbody>' + rows + '</tbody></table>' +
+      '<div class="note">An <strong>action gap</strong> is an outcome metric at least ' +
+      CompassCore.GAP_THRESHOLD_PP + ' points below the peer median. Context metrics ' +
+      '(Pell share, admission rate) are shown for interpretation and never flagged as gaps.</div>';
+  }
+
+  function renderDrivers() {
+    var view = CompassCore.buildDriverView(data);
+    var max = view.drivers[0].meanAbsShap;
+    var bars = view.drivers.map(function (d, i) {
+      return '<div class="bar-row"><div>' + d.label + '</div>' +
+        '<div class="bar' + (i === 0 ? ' top' : '') + '"><div style="width:' +
+        Math.round(d.meanAbsShap / max * 100) + '%"></div></div>' +
+        '<div class="num">' + d.meanAbsShap.toFixed(2) + '</div></div>';
+    }).join('');
+    el('view-drivers').innerHTML =
+      '<p class="peerline">Which factors separate stronger- and weaker-outcome institutions in the ' +
+      'underlying model (mean |SHAP|, gradient boosting on IPEDS; test R² ' + view.model.r2 +
+      ', MAE ' + view.model.maePp + ' pts, n=' + view.model.nTest + ' test cases).</p>' + bars +
+      '<div class="note"><strong>' + view.model.topDriver + '</strong> is the dominant driver at ' +
+      view.model.topDriverShap + ' — more than the next five drivers combined (' +
+      view.model.nextFiveShapSum + ').<br>' + view.honestyLabel + '</div>';
+  }
+
+  function renderActions() {
+    var gaps = CompassCore.findGaps(data, currentUnitid) || [];
+    if (!gaps.length) {
+      el('view-actions').innerHTML = '<p>No action gaps for this institution: no outcome metric sits ' +
+        CompassCore.GAP_THRESHOLD_PP + '+ points below its peer median.</p>';
+      return;
+    }
+    el('view-actions').innerHTML = gaps.map(function (g, idx) {
+      return '<div class="card"><h3>' + g.metricLabel + ': ' + g.institutionValue + '% vs peer median ' +
+        g.peerMedian + '% (' + g.gapPp + ' pts)</h3>' +
+        '<button class="action" data-gap="' + idx + '">Preview Jira action issue</button>' +
+        '<div id="draft-' + idx + '"></div></div>';
+    }).join('');
+    Array.prototype.forEach.call(document.querySelectorAll('button.action'), function (btn) {
+      btn.addEventListener('click', function () {
+        var gap = gaps[Number(btn.getAttribute('data-gap'))];
+        var draft = CompassCore.buildActionIssueDraft(gap);
+        el('draft-' + btn.getAttribute('data-gap')).innerHTML =
+          '<pre>Summary: ' + draft.summary + '\n\n' + draft.description +
+          '\n\nLabels: ' + draft.labels.join(', ') + '</pre>' +
+          '<p class="sub">In the installed Forge app, the Jira panel files this exact draft as a ' +
+          'linked issue (write:jira-work). In this local prototype it is preview-only.</p>';
+      });
+    });
+  }
+
+  function renderContext() {
+    var ans = CompassCore.answerContextQuestion(data, currentUnitid);
+    if (!ans) { el('view-context').innerHTML = '<p>No institution selected.</p>'; return; }
+    var gapLine = ans.biggestGap
+      ? 'Biggest gap: <strong>' + ans.biggestGap.metric + '</strong> at ' + ans.biggestGap.gapPp +
+        ' points (' + ans.biggestGap.institutionValue + '% vs peer median ' + ans.biggestGap.peerMedian + '%).'
+      : 'No action gaps against this peer set.';
+    el('view-context').innerHTML =
+      '<p class="peerline">The Rovo agent answers from these context records — the identical ' +
+      'numbers the snapshot shows.<br><br>“Which peers should we use for <strong>' + ans.institution +
+      '</strong>, and where is the biggest outcome gap?”<br>Peer set: <strong>' + ans.peerSet +
+      '</strong> (n=' + ans.peerCount + '). ' + gapLine + '</p>' +
+      ans.facts.map(function (f) {
+        return '<div class="fact"><strong>' + f.fact + '</strong>: ' + f.value +
+          '<br><span class="src">Source: ' + f.source + '</span></div>';
+      }).join('');
+  }
+
+  function renderAll() { renderSnapshot(); renderDrivers(); renderActions(); renderContext(); }
+
+  function fillSelect(list, selected) {
+    el('institution').innerHTML = list.map(function (i) {
+      return '<option value="' + i.unitid + '"' + (i.unitid === selected ? ' selected' : '') + '>' +
+        i.name + ' (' + i.state + ')</option>';
+    }).join('');
+  }
+
+  document.querySelectorAll('nav.tabs button').forEach(function (btn) {
+    btn.addEventListener('click', function () {
+      document.querySelectorAll('nav.tabs button').forEach(function (b) { b.classList.remove('active'); });
+      btn.classList.add('active');
+      ['snapshot', 'drivers', 'actions', 'context'].forEach(function (v) {
+        el('view-' + v).classList.toggle('hidden', v !== btn.getAttribute('data-view'));
+      });
+    });
+  });
+  el('institution').addEventListener('change', function () {
+    currentUnitid = Number(el('institution').value); renderAll();
+  });
+  el('search').addEventListener('input', function () {
+    var hits = CompassCore.searchInstitutions(data, el('search').value, 40);
+    if (hits.length) { fillSelect(hits, currentUnitid); }
+  });
+
+  fetch('data/outcomes-extract.json').then(function (r) { return r.json(); }).then(function (json) {
+    data = json;
+    var initial = CompassCore.searchInstitutions(data, '', 40);
+    var def = CompassCore.byId(data, DEFAULT_UNITID);
+    if (def && !initial.some(function (i) { return i.unitid === DEFAULT_UNITID; })) initial.unshift(def);
+    fillSelect(initial, DEFAULT_UNITID);
+    el('provenance').textContent = 'Data: ' + data.meta.source + ' · Extract ' + data.meta.dataVersion +
+      ' · ' + data.meta.institutionCount + ' institutions · ' + data.meta.population;
+    renderAll();
+  }).catch(function (e) {
+    el('view-snapshot').innerHTML = '<p>Could not load the bundled IPEDS extract: ' + e.message + '</p>';
+  });
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,71 @@
+modules:
+  macro:
+    - key: outcomes-compass-macro
+      resource: compass-ui
+      resolver:
+        function: resolver
+      title: Outcomes Compass — Peer Outcomes Snapshot
+      description: >-
+        Renders graduation and retention benchmarks for a chosen institution
+        against its peer set, from bundled public IPEDS data, with the model
+        driver view.
+  jira:issuePanel:
+    - key: outcomes-compass-panel
+      resource: compass-ui
+      resolver:
+        function: resolver
+      title: Outcomes Compass
+      label: Outcomes Compass
+      description: >-
+        Shows benchmark gaps for the institution this issue concerns and
+        turns a gap into a linked action issue with the evidence attached.
+  rovo:agent:
+    - key: outcomes-compass-agent
+      name: Outcomes Compass
+      description: >-
+        Answers peer-benchmark questions for institutional planning using the
+        same bundled public IPEDS facts the Confluence macro and Jira panel
+        show — one source of truth.
+      prompt: >-
+        You answer questions about institutional outcomes using only the
+        facts returned by the getBenchmarkContext action. Quote the peer set
+        and the numbers exactly as returned. Always add that the driver view
+        is a compass, not a cause: model associations, not causal levers.
+        If the action returns no institution match, say so and ask for the
+        institution name or IPEDS unitid.
+      actions:
+        - get-benchmark-context
+  action:
+    - key: get-benchmark-context
+      name: Get benchmark context
+      description: >-
+        Returns the peer set, benchmark gaps and top model drivers for one
+        institution from the bundled public IPEDS extract.
+      actionVerb: GET
+      function: context-action
+      inputs:
+        unitid:
+          title: IPEDS unitid of the institution
+          type: integer
+          required: true
+  function:
+    - key: resolver
+      handler: index.handler
+    - key: context-action
+      handler: index.contextHandler
+resources:
+  - key: compass-ui
+    path: static/compass
+    tunnel:
+      port: 3000
+app:
+  runtime:
+    name: nodejs24.x
+    memoryMB: 256
+    architecture: arm64
+  id: ari:cloud:ecosystem::app/00000000-0000-0000-0000-000000000000
+permissions:
+  scopes:
+    - read:jira-work
+    - write:jira-work
+    - read:confluence-content.summary
